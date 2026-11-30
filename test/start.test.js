@@ -76,3 +76,17 @@ test('cancelling a course address change keeps the saved address', t => {
   assert.match(result.stdout, /更换课程地址/);
   assert.equal(readFileSync(file, 'utf8'), saved);
 });
+
+test('a lock from a terminated process is recovered automatically', t => {
+  const { data, run } = sandbox(t);
+  run();
+  const deadPid = spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' });
+  assert.equal(deadPid.status, 0);
+  const lock = path.join(data, '.run.lock');
+  writeFileSync(lock, deadPid.stdout.trim());
+  const result = run();
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /已回收上次运行遗留的锁/);
+  assert.throws(() => readFileSync(lock), { code: 'ENOENT' });
+  assert.throws(() => readFileSync(lock + '.recover'), { code: 'ENOENT' });
+});

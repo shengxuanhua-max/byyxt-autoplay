@@ -123,22 +123,45 @@ async function checkEnvironment(config) {
   log('配置和浏览器自检通过。本次未打开课程网站。');
 }
 
-function acquireLock() {
+function lockOwnerIsGone() {
+  const pid = Number(fs.readFileSync(lockPath, 'utf8'));
+  if (!Number.isInteger(pid) || pid < 1 || pid > 2147483647) return false;
   try {
-    fs.writeFileSync(lockPath, String(process.pid), { flag: 'wx' });
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error.code === 'ESRCH';
+  }
+}
+
+function acquireLock() {
+  const claim = () => fs.writeFileSync(lockPath, String(process.pid), { flag: 'wx' });
+  try {
+    claim();
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
-    const pid = Number(fs.readFileSync(lockPath, 'utf8'));
-    if (Number.isSafeInteger(pid) && pid > 0) {
-      try { process.kill(pid, 0); }
-      catch (probe) {
-        if (probe.code === 'ESRCH') {
-          // Keep ambiguous locks intact so concurrent instances cannot remove each other's lock.
-          throw new Error('发现上次运行遗留的锁。确认程序已关闭后，删除数据目录中的 .run.lock 再启动。');
-        }
+    const recoveryPath = lockPath + '.recover';
+    let recovery;
+    try {
+      // Serialize stale-lock removal and check the owner again inside this claim.
+      recovery = fs.openSync(recoveryPath, 'wx');
+      try {
+        if (!lockOwnerIsGone()) throw new Error('应用已在运行。请关闭上一轮程序后重试。');
+        fs.unlinkSync(lockPath);
+      } catch (checkError) {
+        if (checkError.code !== 'ENOENT') throw checkError;
+      }
+      claim();
+      console.log('[byyxt] 已回收上次运行遗留的锁。');
+    } catch (recoveryError) {
+      if (recoveryError.code === 'EEXIST') throw new Error('另一个窗口正在启动。请稍等后重试。');
+      throw recoveryError;
+    } finally {
+      if (recovery !== undefined) {
+        fs.closeSync(recovery);
+        fs.unlinkSync(recoveryPath);
       }
     }
-    throw new Error('应用已在运行，或有遗留锁。请先关闭其他窗口。');
   }
   ownsLock = true;
 }
@@ -159,7 +182,7 @@ process.on('SIGTERM', () => void cleanup(143));
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) {
-    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--rate N] [--mute] [--check] [--choose-target]');
+    console.log('用法: 双击「点击这里一键开始」，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--rate N] [--mute] [--check] [--choose-target]');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('需要 Node.js 20 或以上。');
@@ -247,7 +270,7 @@ async function main() {
     limited: '平台提示设备或权限受限，请在官方页面处理。',
     auth: '平台拒绝访问或会话已失效，请重新启动并检查登录状态。',
     timeout: '本次运行已超时，请查看任务列表。',
-    'login-timeout': '等待课程任务页超时。请在程序打开的浏览器完成登录，或用「更换课程地址」核对链接。',
+    'login-timeout': '等待课程任务页超时。请在程序打开的浏览器完成登录，或从启动菜单选择「更换课程地址」核对链接。',
     cancelled: '本次运行已停止。',
   };
   log(descriptions[summary.stopReason] || '运行结束: ' + summary.stopReason);
