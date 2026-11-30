@@ -12,16 +12,6 @@ set "BYYXT_MENU_ARGS="
 if not "%~1"=="" goto ready
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $desktop=[Environment]::GetFolderPath('DesktopDirectory'); if (-not $desktop) { exit 1 }; $link=Join-Path $desktop ($env:BYYXT_SHORTCUT_NAME+'.lnk'); $shell=New-Object -ComObject WScript.Shell; $shortcut=$shell.CreateShortcut($link); if ((Test-Path -LiteralPath $link) -and $shortcut.Description -ne 'byyxt-autoplay' -and $shortcut.IconLocation -notlike '*\tools\launch.ico,*') { exit 0 }; $shortcut.Description='byyxt-autoplay'; $shortcut.TargetPath=$env:BYYXT_SHORTCUT_TARGET; $shortcut.WorkingDirectory=$env:BYYXT_SHORTCUT_DIR; $shortcut.IconLocation=(Join-Path $env:BYYXT_SHORTCUT_DIR 'tools\course-launch.ico')+',0'; $shortcut.Save()"
 if errorlevel 1 echo Desktop shortcut creation failed. Starting anyway.
-echo.
-echo   1  16x playback (muted)
-echo   2  Normal playback
-echo   3  Change course address
-echo.
-choice /c 123 /n /t 8 /d 1 /m "Select an option (auto-start in 8 seconds):"
-if errorlevel 255 goto choose_failed
-if errorlevel 3 set "BYYXT_MENU_ARGS=--choose-target --rate 16 --mute"
-if errorlevel 1 if not errorlevel 2 set "BYYXT_MENU_ARGS=--rate 16 --mute"
-if not errorlevel 1 goto cancelled
 :ready
 echo ============================================
 echo   byyxt-autoplay
@@ -64,6 +54,15 @@ echo Node.js ready.
 echo.
 
 :node_done
+if not "%~1"=="" goto launch
+node start.js --menu-text
+if errorlevel 1 goto choose_failed
+choice /c 123 /n /t 8 /d 1
+if errorlevel 255 goto choose_failed
+if errorlevel 3 set "BYYXT_MENU_ARGS=--choose-target --rate 16 --mute"
+if errorlevel 1 if not errorlevel 2 set "BYYXT_MENU_ARGS=--rate 16 --mute"
+if not errorlevel 1 goto cancelled
+:launch
 echo Starting...
 echo First run downloads dependencies (internet required).
 echo Keep this window open until it finishes.
