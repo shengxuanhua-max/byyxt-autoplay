@@ -1,5 +1,16 @@
 const limitedText = /登录超过最大限制数|登录设备数超限|已在别处登录|账号在其它设备登录|无权访问|没有访问权限/;
 
+export async function openCourseContents(page) {
+  const contents = page.getByText('内容目录', { exact: true }).filter({ visible: true }).first();
+  if (!(await contents.isVisible())) return false;
+  try {
+    await contents.click({ timeout: 3000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureLogin(page, targetUrl, log) {
   const target = new URL(targetUrl);
   const guid = target.pathname.split('/')[1];
@@ -20,6 +31,7 @@ export async function ensureLogin(page, targetUrl, log) {
     pattern: limitedText.source,
   };
   let returning = false;
+  let openedContents = false;
   while (Date.now() < deadline) {
     if (page.isClosed()) return 'cancelled';
     const status = await page.evaluate(({ origin, pathname, training, course, guid, pattern }) => {
@@ -31,8 +43,9 @@ export async function ensureLogin(page, targetUrl, log) {
       const onCourse = location.pathname.replace(/\/$/, '') === pathname &&
         params.get('training_id') === training && params.get('spu_guid') === course;
       if (onCourse && document.querySelector('.categroy_item')) return 'ready';
+      if (onCourse) return 'loading-course';
       if (!localStorage.getItem('token_' + guid)) return 'waiting';
-      return onCourse ? 'loading-course' : 'return-to-course';
+      return 'return-to-course';
     }, details).catch(() => 'navigating');
 
     if (status === 'limited') {
@@ -40,6 +53,10 @@ export async function ensureLogin(page, targetUrl, log) {
       return status;
     }
     if (status === 'ready') return status;
+    if (status === 'loading-course' && !openedContents && await openCourseContents(page)) {
+      openedContents = true;
+      log('已打开课程内容目录，正在等待视频列表。');
+    }
     if (status === 'waiting') returning = false;
     if (status === 'return-to-course' && !returning) {
       returning = true;

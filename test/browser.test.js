@@ -28,6 +28,12 @@ async function fixture(t) {
     if (url.searchParams.has('login') && !request.headers.cookie?.includes('fixture-session=1')) {
       return response.writeHead(302, { location: '/login' }).end();
     }
+    if (url.searchParams.has('stats')) {
+      const directory = new URL(url);
+      directory.searchParams.delete('stats');
+      response.end(`<h1>学习统计</h1><aside><a href="${directory.pathname}${directory.search.replaceAll('&', '&amp;')}">内容目录</a></aside>`);
+      return;
+    }
     const done = url.searchParams.has('done') ? 'Union' : '';
     response.end(`<script>localStorage.setItem("token_fixture", "local-test")</script>
       <div class="categroy_item">
@@ -64,6 +70,15 @@ test('after manual sign-in returns to the exact saved course URL with its extra 
   await page.getByRole('link', { name: 'Sign in' }).click({ timeout: 5000 });
   assert.equal(await result, 'ready');
   assert.equal(page.url(), target);
+});
+
+test('a statistics landing page opens the visible content directory', { timeout: 15000 }, async t => {
+  const { page, url } = await fixture(t);
+  const target = url + '?training_id=1&spu_guid=2&stats=1&done=1';
+  assert.equal(await ensureLogin(page, target, noop), 'ready');
+  const result = await run(page, { projectDir }, { targetUrl: target, timeoutMs: 8000, maxWatchMs: 100 },
+    { onProgress: noop }, noop);
+  assert.deepEqual(result, { stopReason: 'done', pending: 0 });
 });
 
 test('completed state is read from the list and reported to disk', async t => {
