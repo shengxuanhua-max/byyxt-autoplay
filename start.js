@@ -15,6 +15,8 @@ const dataDir = process.platform === 'win32'
 const defaults = {
   targetUrl: '',
   browser: 'auto',
+  playbackRate: null,
+  mute: false,
   limit: 0,
   timeoutMs: 28800000,
   maxWatchMs: 2700000,
@@ -59,11 +61,15 @@ function readArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const option = argv[i];
     if (option === '--headful') continue;
-    const key = { '--target': 'targetUrl', '--browser': 'browser', '--limit': 'limit' }[option];
+    if (option === '--mute') {
+      config.mute = true;
+      continue;
+    }
+    const key = { '--target': 'targetUrl', '--browser': 'browser', '--limit': 'limit', '--rate': 'playbackRate' }[option];
     if (!key || !argv[i + 1] || argv[i + 1].startsWith('--')) {
       throw new Error('启动参数无效，请查看 --help。');
     }
-    config[key] = key === 'limit' ? Number(argv[++i]) : argv[++i];
+    config[key] = ['limit', 'playbackRate'].includes(key) ? Number(argv[++i]) : argv[++i];
   }
   return config;
 }
@@ -80,8 +86,8 @@ function validateTarget(raw) {
   return url.href;
 }
 
-async function chooseTarget() {
-  console.log('\n首次使用');
+async function chooseTarget(replacing) {
+  console.log(replacing ? '\n更换课程地址' : '\n首次使用');
   console.log('1. 在博雅云学堂打开课程，进入「学习任务」。');
   console.log('2. 复制包含 statudentsHomeDetails 的完整地址。');
   console.log('3. 粘贴到这里并按回车。直接按回车可取消。');
@@ -106,7 +112,7 @@ async function chooseTarget() {
 
 async function checkEnvironment(config) {
   const { pw, browserOptions } = await ensureDependencies(config, log);
-  const browser = await pw.chromium.launch(browserOptions);
+  const browser = await pw.chromium.launch({ ...browserOptions, chromiumSandbox: true });
   try {
     const page = await browser.newPage();
     await page.setContent('<title>byyxt diagnostic</title>');
@@ -153,12 +159,13 @@ process.on('SIGTERM', () => void cleanup(143));
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) {
-    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--check]');
+    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--rate N] [--mute] [--check] [--choose-target]');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('需要 Node.js 20 或以上。');
   const check = argv.includes('--check');
-  const args = readArgs(argv.filter(option => option !== '--check'));
+  const replacing = argv.includes('--choose-target');
+  const args = readArgs(argv.filter(option => !['--check', '--choose-target'].includes(option)));
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const config = {
     ...defaults,
@@ -174,6 +181,11 @@ async function main() {
     }
   }
   if (!['auto', 'edge', 'chrome', 'chromium'].includes(config.browser)) throw new Error('browser 必须是 auto、edge、chrome 或 chromium。');
+  if (config.playbackRate !== null &&
+      (!Number.isFinite(config.playbackRate) || config.playbackRate < 0.25 || config.playbackRate > 16)) {
+    throw new Error('配置项 playbackRate 必须是 0.25 到 16 之间的数字，或 null。');
+  }
+  if (typeof config.mute !== 'boolean') throw new Error('配置项 mute 必须是布尔值。');
   if (typeof config.targetUrl !== 'string') throw new Error('配置项 targetUrl 必须是字符串。');
   if (check) {
     if (config.targetUrl) validateTarget(config.targetUrl);
@@ -188,8 +200,8 @@ async function main() {
   reporter.update({ time: new Date().toISOString(), status: '准备启动' });
 
   fs.rmSync(resultPath, { force: true });
-  if (!config.targetUrl) {
-    config.targetUrl = await chooseTarget();
+  if (replacing || !config.targetUrl) {
+    config.targetUrl = await chooseTarget(replacing);
     if (!config.targetUrl) {
       reporter.update({ time: new Date().toISOString(), status: '已取消初始化', finished: true });
       log('已取消初始化。');
@@ -199,16 +211,18 @@ async function main() {
     const localConfig = path.join(dataDir, 'config.local.json');
     const persisted = { targetUrl: config.targetUrl };
     const previous = readConfigFile('config.local.json');
-    for (const key of ['browser', 'limit', 'timeoutMs', 'maxWatchMs']) {
+    for (const key of ['browser', 'limit', 'timeoutMs', 'maxWatchMs', 'playbackRate', 'mute']) {
       const localValue = previous[key];
       if (localValue !== undefined) persisted[key] = localValue;
     }
     fs.writeFileSync(localConfig + '.tmp', JSON.stringify(persisted, null, 2) + '\n');
     fs.renameSync(localConfig + '.tmp', localConfig);
+    log('已保存课程地址。');
   } else {
     config.targetUrl = validateTarget(config.targetUrl);
   }
 
+  console.log('本次打开的课程地址：' + config.targetUrl);
   log('正在检查浏览器运行环境…');
   const dependencies = await ensureDependencies(config, log);
   const ctx = { projectDir: __dirname, dataDir, ...dependencies };
@@ -233,7 +247,7 @@ async function main() {
     limited: '平台提示设备或权限受限，请在官方页面处理。',
     auth: '平台拒绝访问或会话已失效，请重新启动并检查登录状态。',
     timeout: '本次运行已超时，请查看任务列表。',
-    'login-timeout': '等待网页登录超时。',
+    'login-timeout': '等待课程任务页超时。请在程序打开的浏览器完成登录，或用「更换课程地址」核对链接。',
     cancelled: '本次运行已停止。',
   };
   log(descriptions[summary.stopReason] || '运行结束: ' + summary.stopReason);
