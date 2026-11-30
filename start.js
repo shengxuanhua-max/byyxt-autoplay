@@ -181,6 +181,17 @@ process.on('SIGTERM', () => void cleanup(143));
 
 async function main() {
   const argv = process.argv.slice(2);
+  if (argv.length === 1 && argv[0] === '--menu-text') {
+    console.log([
+      '',
+      '1  16倍速静音播放',
+      '2  普通播放',
+      '3  更换课程地址',
+      '',
+      '请选择，8秒后自动选择 1。',
+    ].join('\n'));
+    return;
+  }
   if (argv.includes('--help')) {
     console.log('用法: 双击「点击这里一键开始」，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--rate N] [--mute] [--check] [--choose-target]');
     return;

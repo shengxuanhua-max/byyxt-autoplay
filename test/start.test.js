@@ -90,3 +90,17 @@ test('a lock from a terminated process is recovered automatically', t => {
   assert.throws(() => readFileSync(lock), { code: 'ENOENT' });
   assert.throws(() => readFileSync(lock + '.recover'), { code: 'ENOENT' });
 });
+
+test('Windows batch is ASCII and Node prints the three Chinese menu options', t => {
+  const { run } = sandbox(t);
+  const batch = readFileSync(new URL('../点击这里一键开始.bat', import.meta.url));
+  assert.ok(batch.every(byte => byte < 128));
+  const menu = run(['--menu-text']);
+  assert.equal(menu.status, 0);
+  assert.deepEqual(menu.stdout.trim().split(/\r?\n/).filter(Boolean), [
+    '1  16倍速静音播放',
+    '2  普通播放',
+    '3  更换课程地址',
+    '请选择，8秒后自动选择 1。',
+  ]);
+});
