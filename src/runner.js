@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { openCourseContents } from './login.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -64,6 +65,7 @@ export async function run(page, ctx, config, hooks, log) {
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: Math.min(timeoutMs, 60000) });
     let lastStatus = '';
     let pending;
+    let openedContents = false;
     while (Date.now() < deadline) {
       if (page.isClosed()) return { stopReason: 'cancelled', pending };
       if (authIssue) return { stopReason: 'auth', pending };
@@ -86,10 +88,17 @@ export async function run(page, ctx, config, hooks, log) {
           paused: video.paused,
           ended: video.ended,
         };
-        return { pending, videos: videos.length, onList, limited, activity, playback };
+        return { pending, videos: videos.length, items: items.length, onList, limited, activity, playback };
       }).catch(() => null);
       if (state) {
         if (state.limited) return { stopReason: 'limited', pending };
+        if (state.onList && state.items === 0 && !openedContents) {
+          const current = new URL(page.url());
+          const target = new URL(targetUrl);
+          const sameCourse = ['training_id', 'spu_guid'].every(key =>
+            current.searchParams.get(key) === target.searchParams.get(key));
+          if (sameCourse) openedContents = await openCourseContents(page);
+        }
         if (state.onList && state.videos > 0) pending = state.pending;
         const { playback } = state;
         const current = state.onList ? '' : String(state.activity.currentName || '').slice(0, 120);
